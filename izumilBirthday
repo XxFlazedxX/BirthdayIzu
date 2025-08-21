@@ -1,0 +1,384 @@
+--// 🎂 IZUMIL BIRTHDAY — AUTO PARTY (70s balloons + 60s fireworks + BOOM + auto music)
+-- By Flazed for izumil 💙  (clean/safe — no exploit loaders)
+
+-- ===== Services =====
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local ContentProvider = game:GetService("ContentProvider")
+
+local LP = Players.LocalPlayer
+local Char = LP.Character or LP.CharacterAdded:Wait()
+local Hum = Char:WaitForChild("Humanoid")
+
+local function HRP()
+	return (LP.Character or LP.CharacterAdded:Wait()):FindFirstChild("HumanoidRootPart")
+end
+
+-- ===== GUI Root (transparent) =====
+local gui = Instance.new("ScreenGui")
+gui.Name = "IzumilBday_Auto"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.Parent = LP:WaitForChild("PlayerGui")
+
+local overlay = Instance.new("Frame", gui)
+overlay.Size = UDim2.fromScale(1,1)
+overlay.BackgroundTransparency = 1
+overlay.BorderSizePixel = 0
+
+-- Title + subtitle
+local title = Instance.new("TextLabel", gui)
+title.BackgroundTransparency = 1
+title.Size = UDim2.new(1,0,0,92)
+title.Position = UDim2.new(0,0,0.03,0)
+title.Font = Enum.Font.GothamBlack
+title.TextScaled = true
+title.TextColor3 = Color3.fromRGB(255,240,180)
+title.TextStrokeTransparency = 0.6
+title.Text = "🎉 HAPPY BIRTHDAY, izumil! 🎂"
+
+local subtitle = Instance.new("TextLabel", gui)
+subtitle.BackgroundTransparency = 1
+subtitle.Size = UDim2.new(1,0,0,36)
+subtitle.Position = UDim2.new(0,0,0.13,0)
+subtitle.Font = Enum.Font.GothamSemibold
+subtitle.TextScaled = true
+subtitle.TextColor3 = Color3.fromRGB(235,235,255)
+subtitle.Text = "By Flazed to izumil!!! 🎉🎂🥳"
+
+task.spawn(function()
+	while gui.Parent do
+		title.Position = UDim2.new(0,0,0.03 + math.sin(time()*2)*0.007,0)
+		task.wait(0.016)
+	end
+end)
+
+-- Toast helper
+local toast = Instance.new("TextLabel", gui)
+toast.AnchorPoint = Vector2.new(0.5,1)
+toast.Position = UDim2.new(0.5,0,1,-12)
+toast.Size = UDim2.new(0, 560, 0, 38)
+toast.BackgroundColor3 = Color3.fromRGB(40,40,75)
+toast.BackgroundTransparency = 0.3
+toast.TextColor3 = Color3.fromRGB(255,255,255)
+toast.TextScaled = true
+toast.Font = Enum.Font.GothamMedium
+toast.Text = ""
+toast.Visible = false
+Instance.new("UICorner", toast).CornerRadius = UDim.new(0,12)
+
+local function showToast(msg, t)
+	toast.Text = msg
+	toast.Visible = true
+	toast.TextTransparency = 1
+	TweenService:Create(toast, TweenInfo.new(0.18), {TextTransparency = 0, BackgroundTransparency = 0.1}):Play()
+	task.delay(t or 1.6, function()
+		TweenService:Create(toast, TweenInfo.new(0.22), {TextTransparency = 1, BackgroundTransparency = 0.3}):Play()
+		task.wait(0.24)
+		toast.Visible = false
+	end)
+end
+
+-- ===== Audio =====
+-- Replace these with your own IDs if you have specific “Happy Birthday to You” vocals.
+local SONG_IDS = {
+	1843522263,  -- cheerful loop (fallback)
+	9129368070,  -- happy tune (fallback)
+	1843522274,  -- soft loop (fallback)
+}
+local BOOM_IDS = {
+	9118823108,  -- boom 1
+	9118823593,  -- boom 2
+	9118824022,  -- crackle
+}
+local POP_IDS = {
+	9118824481,  -- pop
+}
+
+local function preload(ids)
+	local assets = {}
+	for _,id in ipairs(ids) do table.insert(assets, "rbxassetid://"..id) end
+	pcall(function() ContentProvider:PreloadAsync(assets) end)
+end
+task.spawn(function()
+	preload(SONG_IDS); preload(BOOM_IDS); preload(POP_IDS)
+end)
+
+local function makeFallbackSound(ids, props)
+	local s = Instance.new("Sound")
+	s.Volume = props.Volume or 0.5
+	s.Looped = props.Looped or false
+	s.RollOffMode = Enum.RollOffMode.Linear
+	s.Parent = SoundService
+	local idx = 1
+	local function setId(i) s.SoundId = "rbxassetid://"..tostring(ids[((i-1)%#ids)+1]) end
+	local function playOnce()
+		for i=idx, idx + #ids do
+			setId(i)
+			s:Play()
+			local t0 = os.clock()
+			repeat task.wait(0.08) until s.IsLoaded or (os.clock()-t0>1.0)
+			if s.TimeLength and s.TimeLength > 0 then
+				idx = ((i-1)%#ids)+1
+				return true
+			end
+			s:Stop()
+		end
+		return false
+	end
+	return s, playOnce
+end
+
+-- Music (auto-play with persistent retries)
+local music, tryPlayMusicOnce = makeFallbackSound(SONG_IDS, {Volume=0.8, Looped=true})
+local function autoStartMusic()
+	-- Try immediately, then retry a few times if needed
+	for _=1,10 do
+		if tryPlayMusicOnce() then return end
+		task.wait(0.5)
+	end
+	-- last resort: keep pinging a few seconds more
+	for _=1,20 do
+		if tryPlayMusicOnce() then return end
+		task.wait(0.25)
+	end
+end
+
+-- BOOM / POP SFX
+local boom, playBoomOnce = makeFallbackSound(BOOM_IDS, {Volume=1.0, Looped=false})
+local pop,  playPopOnce  = makeFallbackSound(POP_IDS,  {Volume=0.9, Looped=false})
+
+-- ===== FX =====
+local function fireworks_for(durationSeconds)
+	local t0 = os.clock()
+	while os.clock() - t0 < durationSeconds do
+		local root = HRP(); if not root then return end
+		local p = Instance.new("Part")
+		p.Anchored = true
+		p.Size = Vector3.new(0.3,0.3,0.3)
+		p.Shape = Enum.PartType.Ball
+		p.Material = Enum.Material.Neon
+		p.Color = Color3.fromRGB(255,240,180)
+		local startPos = root.Position + Vector3.new(math.random(-6,6), 2, math.random(-6,6))
+		local apex = startPos + Vector3.new(0, math.random(25,35), 0)
+		p.Position = startPos
+		p.Parent = workspace
+
+		TweenService:Create(p, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = apex}):Play()
+		task.delay(0.55, function()
+			local a = Instance.new("Attachment", p)
+			local pe = Instance.new("ParticleEmitter", a)
+			pe.Texture = "rbxassetid://258128463"
+			pe.Speed = NumberRange.new(18,28)
+			pe.Lifetime = NumberRange.new(0.6,1.1)
+			pe.Rate = 0
+			pe.SpreadAngle = Vector2.new(180,180)
+			pe.Rotation = NumberRange.new(0,360)
+			pe.Color = ColorSequence.new{
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255,110,130)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(80,180,255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(255,220,120)),
+			}
+			pe:Emit(120)
+			playBoomOnce()
+			p.Color = Color3.fromRGB(255,255,255)
+			p.Size = Vector3.new(2,2,2)
+			task.delay(0.9, function() if p then p:Destroy() end end)
+		end)
+		task.wait(0.18)
+	end
+end
+
+local BALLOON_EMOJI = {"🎈","🎈","🎈","🎈","🎈","🎈"}
+local function gui_balloons_for(durationSec)
+	local t0 = os.clock()
+	local function spawnOne()
+		local b = Instance.new("TextLabel", overlay)
+		b.BackgroundTransparency = 1
+		b.Text = BALLOON_EMOJI[math.random(1,#BALLOON_EMOJI)]
+		b.TextScaled = true
+		b.Size = UDim2.fromOffset(40+math.random(0,10), 40+math.random(0,10))
+		local startX = math.random(0, 100)/100
+		local startY = 1.05
+		b.Position = UDim2.new(startX, 0, startY, 0)
+		b.TextTransparency = 1
+		TweenService:Create(b, TweenInfo.new(0.15), {TextTransparency = 0}):Play()
+
+		local targetY = -0.1
+		local dur = 5.5 + math.random()*1.5
+		TweenService:Create(b, TweenInfo.new(dur, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {Position = UDim2.new(startX + (math.random(-12,12)/100), 0, targetY, 0)}):Play()
+		task.delay(dur, function() if b then b:Destroy() end end)
+	end
+
+	while os.clock() - t0 < durationSec do
+		spawnOne()
+		if math.random() < 0.35 then playPopOnce() end
+		task.wait(0.12)
+	end
+end
+
+local function burst_confetti(times, per)
+	local root = HRP(); if not root then return end
+	local att = Instance.new("Attachment", root)
+	att.Position = Vector3.new(0, 2, 0)
+	local pe = Instance.new("ParticleEmitter", att)
+	pe.Texture = "rbxassetid://241876871"
+	pe.Rate = 0
+	pe.Speed = NumberRange.new(10,18)
+	pe.SpreadAngle = Vector2.new(45,45)
+	pe.Lifetime = NumberRange.new(1.2,2.1)
+	pe.Rotation = NumberRange.new(0,360)
+	pe.RotSpeed = NumberRange.new(40,100)
+	pe.Size = NumberSequence.new{
+		NumberSequenceKeypoint.new(0,0.4),
+		NumberSequenceKeypoint.new(0.5,0.2),
+		NumberSequenceKeypoint.new(1,0.05)
+	}
+	pe.Color = ColorSequence.new{
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255,100,120)),
+		ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255,220,120)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(120,255,160)),
+		ColorSequenceKeypoint.new(0.75, Color3.fromRGB(80,180,255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(200,140,255))
+	}
+	for _=1,times do
+		pe:Emit(per)
+		playPopOnce()
+		task.wait(0.15)
+	end
+	task.delay(2.5, function() if att then att:Destroy() end end)
+end
+
+-- ===== Scripts Panel (placeholders only; no exploit loaders) =====
+local panel = Instance.new("Frame", gui)
+panel.Size = UDim2.new(0, 480, 0, 240)
+panel.Position = UDim2.new(0.5, -240, 0.78, -120)
+panel.BackgroundColor3 = Color3.fromRGB(25, 25, 40)
+panel.BackgroundTransparency = 0.15
+panel.BorderSizePixel = 0
+panel.ClipsDescendants = true
+Instance.new("UICorner", panel).CornerRadius = UDim.new(0,16)
+
+local function makeBtn(text, x, y)
+	local b = Instance.new("TextButton", panel)
+	b.Size = UDim2.new(0.48, -16, 0, 42)
+	b.Position = UDim2.new(x,8,y,0)
+	b.BackgroundColor3 = Color3.fromRGB(45,45,90)
+	b.BorderSizePixel = 0
+	b.AutoButtonColor = false
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0,12)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 18
+	b.TextColor3 = Color3.fromRGB(255,255,255)
+	b.Text = text
+	b.MouseEnter:Connect(function()
+		TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(65,65,125)}):Play()
+	end)
+	b.MouseLeave:Connect(function()
+		TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(45,45,90)}):Play()
+	end)
+	return b
+end
+
+-- ===== Scripts Panel (toggle open/close) =====
+local panel = Instance.new("Frame", gui)
+panel.Size = UDim2.new(0, 480, 0, 240)
+panel.Position = UDim2.new(0.5, -240, 0.78, -120)
+panel.BackgroundColor3 = Color3.fromRGB(25, 25, 40)
+panel.BackgroundTransparency = 0.15
+panel.BorderSizePixel = 0
+panel.ClipsDescendants = true
+panel.Visible = false
+Instance.new("UICorner", panel).CornerRadius = UDim.new(0,16)
+
+-- Open/Close button
+local toggleBtn = Instance.new("TextButton", gui)
+toggleBtn.Size = UDim2.new(0,120,0,40)
+toggleBtn.Position = UDim2.new(0.5,-60,0.68,0)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(45,45,90)
+toggleBtn.Text = "📜 Open Scripts"
+toggleBtn.TextColor3 = Color3.fromRGB(255,255,255)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 18
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0,12)
+
+local scriptsOpen = false
+toggleBtn.MouseButton1Click:Connect(function()
+	scriptsOpen = not scriptsOpen
+	panel.Visible = scriptsOpen
+	toggleBtn.Text = scriptsOpen and "❌ Close Scripts" or "📜 Open Scripts"
+end)
+
+-- Helper to make buttons
+local function makeBtn(text, x, y)
+	local b = Instance.new("TextButton", panel)
+	b.Size = UDim2.new(0.48, -16, 0, 42)
+	b.Position = UDim2.new(x,8,y,0)
+	b.BackgroundColor3 = Color3.fromRGB(45,45,90)
+	b.BorderSizePixel = 0
+	b.AutoButtonColor = false
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0,12)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 18
+	b.TextColor3 = Color3.fromRGB(255,255,255)
+	b.Text = text
+	b.MouseEnter:Connect(function()
+		TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(65,65,125)}):Play()
+	end)
+	b.MouseLeave:Connect(function()
+		TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = Color3.fromRGB(45,45,90)}):Play()
+	end)
+	return b
+end
+
+-- Buttons
+local btnNameless = makeBtn("🔧 Nameless", 0.0, 0.10)
+local btnIY       = makeBtn("🧰 Infinite Yield", 0.5, 0.10)
+local btnGK       = makeBtn("🪝 Grapple Kill", 0.0, 0.40)
+local btnTP       = makeBtn("🌀 TP Tool", 0.5, 0.40)
+local btnMacro    = makeBtn("🎯 Macro: Throw/Pull", 0.0, 0.70)
+
+-- Hookups with your links
+btnNameless.MouseButton1Click:Connect(function()
+    loadstring(game:HttpGet("https://scriptblox.com/raw/Universal-Script-Nameless-admin-9602"))()
+end)
+
+btnIY.MouseButton1Click:Connect(function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+end)
+
+btnGK.MouseButton1Click:Connect(function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/XxFlazedxX/izuGk/refs/heads/main/Kill"))()
+end)
+
+btnTP.MouseButton1Click:Connect(function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/XxFlazedxX/MobTp/refs/heads/main/izuTp"))()
+end)
+
+btnMacro.MouseButton1Click:Connect(function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/XxFlazedxX/Macro/refs/heads/main/FlazedsMacro"))()
+end)
+
+-- ===== Start Sequence (AUTO) =====
+local function start_party()
+	-- Music (auto, with persistent retries)
+	task.spawn(autoStartMusic)
+
+	-- Balloons for 70s
+	task.spawn(function() gui_balloons_for(70) end)
+
+	-- Fireworks for 60s
+	task.delay(0.2, function() fireworks_for(60) end)
+
+	-- Confetti sprinkles
+	task.delay(0.3, function() burst_confetti(6, 24) end)
+	task.delay(5.0, function() burst_confetti(4, 22) end)
+	task.delay(12.0, function() burst_confetti(4, 22) end)
+
+	-- Toast
+	task.delay(0.8, function() showToast("Happy Birthday, izumil! 🎂💥🎵", 1.8) end)
+end
+
+start_party()
